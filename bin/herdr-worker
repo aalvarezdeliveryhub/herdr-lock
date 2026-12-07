@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# herdr-worker [-k kind] [-a "extra agent args"] [-C subdir] <name> <task...>
+# herdr-worker [-k kind] [-m model] [-a "extra agent args"] [-C subdir] <name> <task...>
 #   Spawn a worker agent in its own new tab of the caller's Herdr workspace, in the
 #   caller's folder or (with -C) a folder inside it. Claude workers start in auto
-#   mode. The worker writes its report to /tmp/herd/<name>.md.
+#   mode; -m <model> starts a Claude worker with --model <model> (other kinds pass
+#   their model in -a). The worker writes its report to /tmp/herd/<name>.md.
+#   The tab is created with HERDR_LOCK_ROLE=worker in its environment, plus
+#   HERDR_LOCK_MODEL when a Claude worker's model is named (-m, or the last --model
+#   in -a).
 # herdr-worker list
 #   List the workers in the caller's workspace.
 # herdr-worker close <name>
@@ -14,6 +18,12 @@
 #
 # Outside Herdr (for example in the Claude desktop app), workers go to the Herdr
 # workspace for the current folder (see scripts/herdr-workspace-for).
+#
+# With a policy file (see scripts/herdr-lock-policy): HERDR_LOCK_REQUIRE_MODEL=1
+# makes -m required for Claude workers; a model matching HERDR_LOCK_WORKER_MODEL_DENY
+# is refused, whether given with -m or in -a; HERDR_LOCK_SUBAGENT_MODEL is stamped
+# on the tab as CLAUDE_CODE_SUBAGENT_MODEL; and a caller whose HERDR_LOCK_ROLE is
+# worker cannot start workers (list and close still work).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -58,20 +68,29 @@ case "${1:-}" in
     close_worker "$2"; exit 0 ;;
 esac
 
+. "$root/scripts/herdr-lock-policy"
+herdr_lock_policy_read
+if [ -n "$herdr_lock_policy" ] && [ "${HERDR_LOCK_ROLE:-}" = worker ]; then
+  echo "herdr-worker: this tab is a Worker, and only the Main tab opens tabs; recommend the dispatch in your report" >&2
+  exit 2
+fi
+
 kind=claude
 extra=""
+model=""
 dir=$PWD
-while getopts "k:a:C:" opt; do
+while getopts "k:a:m:C:" opt; do
   case $opt in
     k) kind=$OPTARG ;;
     a) extra=$OPTARG ;;
+    m) model=$OPTARG; [ -n "$model" ] || { echo "herdr-worker: -m needs a model name" >&2; exit 2; } ;;
     C) dir=$OPTARG ;;
     *) exit 2 ;;
   esac
 done
 shift $((OPTIND - 1))
 if [ $# -lt 2 ]; then
-  echo "usage: herdr-worker [-k kind] [-a \"agent args\"] [-C subdir] <name> <task...> | list | close <name>" >&2
+  echo "usage: herdr-worker [-k kind] [-m model] [-a \"agent args\"] [-C subdir] <name> <task...> | list | close <name>" >&2
   exit 2
 fi
 if [ $# -ge 3 ] && [ -d "$2" ]; then
@@ -86,6 +105,35 @@ case "$dir/" in
 esac
 name=$1; shift
 task="$*"
+# models a Claude worker is given inside -a, as --model x or --model=x
+a_models=()
+if [ "$kind" = claude ]; then
+  read -r -a words <<<"$extra"
+  i=0
+  while [ "$i" -lt "${#words[@]}" ]; do
+    case ${words[$i]} in
+      --model) a_models+=("${words[$((i + 1))]:-}"); i=$((i + 1)) ;;
+      --model=*) a_models+=("${words[$i]#--model=}") ;;
+    esac
+    i=$((i + 1))
+  done
+fi
+if [ -n "$model" ] && [ "$kind" != claude ]; then
+  echo "herdr-worker: -m names a Claude worker's model; for a $kind worker, pass its model in -a" >&2; exit 2
+fi
+if [ -n "$model" ] && [ "${#a_models[@]}" -gt 0 ]; then
+  echo "herdr-worker: give the model once, with -m or as --model in -a, not both" >&2; exit 2
+fi
+if [ "$kind" = claude ] && [ -z "$model" ] && [ "${HERDR_LOCK_REQUIRE_MODEL:-}" = 1 ]; then
+  echo "herdr-worker: the policy requires -m <model> for Claude workers (HERDR_LOCK_REQUIRE_MODEL=1 in $herdr_lock_policy_file); name the worker's model with -m" >&2; exit 2
+fi
+for m in ${model:+"$model"} ${a_models[@]+"${a_models[@]}"}; do
+  if pattern=$(herdr_lock_model_denied "$m"); then
+    echo "herdr-worker: the policy denies the model $m to workers (it matches $pattern in HERDR_LOCK_WORKER_MODEL_DENY, $herdr_lock_policy_file); pick a model the policy allows" >&2; exit 2
+  fi
+done
+named_model=$model
+[ "${#a_models[@]}" -eq 0 ] || named_model=${a_models[${#a_models[@]} - 1]}
 if [ -n "$(agents_json | jq -r --arg n "$name" '.[] | select(.name == $n) | .name')" ]; then
   echo "herdr-worker: the name $name is already in use by a Herdr agent (names are unique across all workspaces); pick another" >&2
   exit 2
@@ -93,17 +141,22 @@ fi
 if [ -z "$extra" ] && [ "$kind" = claude ]; then
   extra="--permission-mode auto"
 fi
+model_args=()
+[ -z "$model" ] || model_args=(--model "$model")
+tab_env=(--env HERDR_LOCK_ROLE=worker)
+[ -z "$named_model" ] || tab_env+=(--env "HERDR_LOCK_MODEL=$named_model")
+[ -z "${HERDR_LOCK_SUBAGENT_MODEL:-}" ] || tab_env+=(--env "CLAUDE_CODE_SUBAGENT_MODEL=$HERDR_LOCK_SUBAGENT_MODEL")
 mkdir -p /tmp/herd
 report=/tmp/herd/$name.md
 task="$task
 
 When you are completely done, write a full report (what you did, files touched, how you verified it) to $report. Keep your terminal reply to a short summary."
 
-created=$(herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$dir" --label "$name" --no-focus)
+created=$(herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$dir" --label "$name" --no-focus "${tab_env[@]}")
 pane=$(jq -r '.result.root_pane.pane_id' <<<"$created")
 tab=$(jq -r '.result.tab.tab_id' <<<"$created")
 # $extra is deliberately word-split into agent args
-if ! start_err=$(herdr agent start "$name" --kind "$kind" --pane "$pane" -- $extra 2>&1 >/dev/null); then
+if ! start_err=$(herdr agent start "$name" --kind "$kind" --pane "$pane" -- $extra ${model_args[@]+"${model_args[@]}"} 2>&1 >/dev/null); then
   if [ "$(jq -r '.error.code // empty' <<<"$start_err" 2>/dev/null)" = agent_not_ready ]; then
     printf '%s\n' "$task" > "/tmp/herd/$name.task"
     if herdr pane read "$pane" --source visible 2>/dev/null | grep -qi "trust"; then
