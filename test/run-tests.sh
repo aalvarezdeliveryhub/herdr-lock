@@ -268,6 +268,8 @@ refused "reserved" -a "--model reserved-5" m13 "task"
 refused "reserved" -a "--permission-mode auto --model=reserved" m14 "task"
 worker "$main" -m model-a m15 "task" >/dev/null 2>&1 && ok || bad "a model outside the deny list starts"
 worker "$main" -m reserved1 m16 "task" >/dev/null 2>&1 && ok || bad "deny globs match the whole model name"
+policy "HERDR_LOCK_WORKER_MODEL_DENY=reserved[1m]"
+refused "reserved\[1m\]" -m "reserved[1m]" m27 "task"
 worker "$main" -a "--permission-mode auto --model=model-b" m17 "task" >/dev/null 2>&1 \
   && created m17 | grep -q -- "--env HERDR_LOCK_MODEL=model-b" && started m17 | grep -q -- "-- --permission-mode auto --model=model-b$" \
   && ok || bad "a model named inside -a is stamped as HERDR_LOCK_MODEL and passed unchanged: $(created m17) $(started m17)"

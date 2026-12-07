@@ -21,7 +21,8 @@
 #
 # herdr_lock_model_denied <model>
 #   Succeeds, printing the matching pattern, when <model> matches one of the
-#   space-separated shell globs in HERDR_LOCK_WORKER_MODEL_DENY.
+#   space-separated shell globs in HERDR_LOCK_WORKER_MODEL_DENY, or equals one
+#   (so a pattern like opus[1m] also denies the model named exactly that).
 
 # shellcheck shell=bash disable=SC2034 # the variables set here are read by the scripts that source this file
 herdr_lock_policy_keys="HERDR_LOCK_MAIN_MODEL HERDR_LOCK_REQUIRE_MODEL HERDR_LOCK_WORKER_MODEL_DENY HERDR_LOCK_SUBAGENT_MODEL HERDR_LOCK_WORKER_DENY_SKILLS"
@@ -78,7 +79,7 @@ herdr_lock_model_denied() {
   read -r -a patterns <<<"${HERDR_LOCK_WORKER_MODEL_DENY:-}"
   for pattern in ${patterns[@]+"${patterns[@]}"}; do
     # shellcheck disable=SC2254 # the pattern is a glob on purpose
-    case $1 in $pattern) printf '%s\n' "$pattern"; return 0 ;; esac
+    case $1 in "$pattern" | $pattern) printf '%s\n' "$pattern"; return 0 ;; esac
   done
   return 1
 }
