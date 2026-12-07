@@ -1,0 +1,84 @@
+# herdr-lock's policy reader, shared by every script that applies the policy.
+# Source this file (bash), then call herdr_lock_policy_read.
+#
+# The policy is one user's settings for herdr-lock, in
+# ${XDG_CONFIG_HOME:-~/.config}/herdr-lock/policy: one KEY=value per line in sh
+# syntax, with blank lines and # comments allowed. The file is parsed, never
+# sourced or executed. A value is bare (no spaces, quotes or shell
+# metacharacters), '...' (no ' inside) or "..." (no ", $, ` or \ inside).
+#
+# herdr_lock_policy_read
+#   Sets, as unexported shell variables:
+#     herdr_lock_policy_file  the policy file's path
+#     herdr_lock_policy       1 when the policy file exists, empty otherwise
+#     HERDR_LOCK_MAIN_MODEL HERDR_LOCK_REQUIRE_MODEL HERDR_LOCK_WORKER_MODEL_DENY
+#     HERDR_LOCK_SUBAGENT_MODEL HERDR_LOCK_WORKER_DENY_SKILLS
+#                             each set only when the file sets it, so ${KEY+x}
+#                             tells "set but empty" from unset. Values from the
+#                             caller's environment are discarded.
+#   Any other line, an unquotable value, or a HERDR_LOCK_REQUIRE_MODEL other than
+#   0 or 1 is reported on stderr, naming the file, line number and text, and ignored.
+#
+# herdr_lock_model_denied <model>
+#   Succeeds, printing the matching pattern, when <model> matches one of the
+#   space-separated shell globs in HERDR_LOCK_WORKER_MODEL_DENY.
+
+# shellcheck shell=bash disable=SC2034 # the variables set here are read by the scripts that source this file
+herdr_lock_policy_keys="HERDR_LOCK_MAIN_MODEL HERDR_LOCK_REQUIRE_MODEL HERDR_LOCK_WORKER_MODEL_DENY HERDR_LOCK_SUBAGENT_MODEL HERDR_LOCK_WORKER_DENY_SKILLS"
+
+herdr_lock_policy_read() {
+  local line n=0 key value problem
+  herdr_lock_policy_file="${XDG_CONFIG_HOME:-$HOME/.config}/herdr-lock/policy"
+  herdr_lock_policy=""
+  # shellcheck disable=SC2086 # one word per key
+  unset $herdr_lock_policy_keys
+  [ -f "$herdr_lock_policy_file" ] || return 0
+  herdr_lock_policy=1
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    case $line in "" | "#"*) continue ;; esac
+    key=${line%%=*}
+    value=${line#*=}
+    problem=""
+    if [ "$key" = "$line" ]; then
+      problem="not a KEY=value line"
+    else
+      case " $herdr_lock_policy_keys " in
+        *" $key "*) ;;
+        *) problem="unknown key $key" ;;
+      esac
+    fi
+    if [ -z "$problem" ]; then
+      case $value in
+        \"*\")
+          value=${value#\"}; value=${value%\"}
+          case $value in *[\"\$\`\\]*) problem="a double-quoted value may not hold \", \$, \` or \\" ;; esac ;;
+        \'*\')
+          value=${value#\'}; value=${value%\'}
+          case $value in *\'*) problem="a single-quoted value may not hold '" ;; esac ;;
+        *[[:space:]]* | *[\"\'\$\`\\\;\&\|\<\>\(\)]*)
+          problem="a value with spaces or shell characters must be quoted" ;;
+      esac
+    fi
+    if [ -z "$problem" ] && [ "$key" = HERDR_LOCK_REQUIRE_MODEL ]; then
+      case $value in "" | 0 | 1) ;; *) problem="HERDR_LOCK_REQUIRE_MODEL must be 0 or 1" ;; esac
+    fi
+    if [ -n "$problem" ]; then
+      printf 'herdr-lock: policy %s line %d ignored (%s): %s\n' "$herdr_lock_policy_file" "$n" "$problem" "$line" >&2
+      continue
+    fi
+    printf -v "$key" '%s' "$value"
+  done <"$herdr_lock_policy_file"
+}
+
+herdr_lock_model_denied() {
+  local pattern patterns
+  read -r -a patterns <<<"${HERDR_LOCK_WORKER_MODEL_DENY:-}"
+  for pattern in ${patterns[@]+"${patterns[@]}"}; do
+    # shellcheck disable=SC2254 # the pattern is a glob on purpose
+    case $1 in $pattern) printf '%s\n' "$pattern"; return 0 ;; esac
+  done
+  return 1
+}

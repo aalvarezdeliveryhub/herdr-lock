@@ -150,7 +150,13 @@ chmod +x "$stub/herdr"
 export FAKE_HERDR_LOG="$work/herdr.log" FAKE_HERDR_STATE="$work/herdr-state.json"
 : >"$FAKE_HERDR_LOG"
 rm -f "$FAKE_HERDR_STATE"
-worker() { (cd "$1" && shift && HERDR_PANE_ID=wT:p1 HERDR_TAB_ID=wT:t1 HERDR_WORKSPACE_ID=wT PATH="$stub:$PATH" "$repo/bin/herdr-worker" "$@"); }
+# the policy lives under a throwaway HOME; $role, when set, is the caller's HERDR_LOCK_ROLE
+polhome="$work/policy-home"
+policy() { mkdir -p "$polhome/.config/herdr-lock"; printf '%s\n' "$@" >"$polhome/.config/herdr-lock/policy"; }
+nopolicy() { rm -f "$polhome/.config/herdr-lock/policy"; }
+role=""
+worker() { (cd "$1" && shift && env -u XDG_CONFIG_HOME -u HERDR_LOCK_ROLE HOME="$polhome" ${role:+HERDR_LOCK_ROLE=$role} \
+  HERDR_PANE_ID=wT:p1 HERDR_TAB_ID=wT:t1 HERDR_WORKSPACE_ID=wT PATH="$stub:$PATH" "$repo/bin/herdr-worker" "$@"); }
 spawn() { worker "$@" >/dev/null 2>&1; }
 ntabs() { python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["tabs"]))' "$FAKE_HERDR_STATE"; }
 
@@ -162,17 +168,18 @@ spawn "$main" -C .. a task; [ $? = 2 ] && ok || bad "herdr-worker -C .. should e
 ! grep -q -E "^herdr (tab create|agent start)" "$FAKE_HERDR_LOG" && ok || bad "refused spawns must not open tabs or start agents"
 
 spawn "$main" w1 "task 1" && ok || bad "first spawn failed"
-grep -qx "herdr tab create --workspace wT --cwd $main --label w1 --no-focus" "$FAKE_HERDR_LOG" \
+grep -qx "herdr tab create --workspace wT --cwd $main --label w1 --no-focus --env HERDR_LOCK_ROLE=worker" "$FAKE_HERDR_LOG" \
   && ok || bad "a worker opens in its own new tab in the caller's workspace and folder"
 grep -q "herdr agent start w1 --kind claude --pane wT:p[0-9]* -- --permission-mode auto$" "$FAKE_HERDR_LOG" \
   && ok || bad "claude workers start in auto mode by default"
 spawn "$main" -C site-a -k codex -a "-m x" w2 "task 2" && ok || bad "second spawn failed"
-grep -qx "herdr tab create --workspace wT --cwd $main/site-a --label w2 --no-focus" "$FAKE_HERDR_LOG" \
+grep -qx "herdr tab create --workspace wT --cwd $main/site-a --label w2 --no-focus --env HERDR_LOCK_ROLE=worker" "$FAKE_HERDR_LOG" \
   && ok || bad "-C opens the worker's tab in the subfolder"
 grep -q "herdr agent start w2 --kind codex --pane wT:p[0-9]* -- -m x$" "$FAKE_HERDR_LOG" && ok || bad "-a replaces the default agent args"
 for i in 3 4 5 6 7 8 9 10; do spawn "$main" "w$i" "task $i" || bad "spawn w$i failed"; done
 [ "$(grep -c '^herdr tab create' "$FAKE_HERDR_LOG")" = 10 ] && [ "$(ntabs)" = 11 ] && ok || bad "10 workers should open 10 tabs"
 ! grep '^herdr tab create' "$FAKE_HERDR_LOG" | grep -v -- "--workspace wT " >/dev/null && ok || bad "every worker tab must be in the caller's workspace"
+! grep '^herdr tab create' "$FAKE_HERDR_LOG" | grep -v -- " --env HERDR_LOCK_ROLE=worker" >/dev/null && ok || bad "every worker tab is created with the worker Role in its environment"
 ! grep -q -E "^herdr (pane split|workspace create|worktree)" "$FAKE_HERDR_LOG" && ok || bad "herdr-worker must not split panes or create workspaces/worktrees"
 
 # a name already in use anywhere is refused before any tab opens
@@ -215,6 +222,99 @@ out=$(worker "$main" close caller 2>&1); rc=$?
 [ $rc = 2 ] && grep -q "your own tab" <<<"$out" && ok || bad "close must refuse the caller's own tab (rc=$rc): $out"
 out=$(worker "$main" close nobody 2>&1); rc=$?
 [ $rc = 2 ] && grep -q "no worker named" <<<"$out" && ok || bad "close of an unknown name should fail clearly (rc=$rc): $out"
+
+# --- herdr-worker -m and the policy (placeholder model names) -------------------
+export FAKE_HERDR_LOG="$work/herdr-m.log" FAKE_HERDR_STATE="$work/herdr-m-state.json"
+: >"$FAKE_HERDR_LOG"; rm -f "$FAKE_HERDR_STATE"
+started() { grep "^herdr agent start $1 " "$FAKE_HERDR_LOG"; }
+created() { grep "^herdr tab create .* --label $1 " "$FAKE_HERDR_LOG"; }
+
+out=$(worker "$main" m1 "task" 2>&1); rc=$?
+[ $rc = 0 ] && ! created m1 | grep -q -E "HERDR_LOCK_MODEL|CLAUDE_CODE_SUBAGENT_MODEL" \
+  && ok || bad "without a model or a policy, only the Role is stamped (rc=$rc): $(created m1)"
+out=$(worker "$main" -m model-a m2 "task" 2>&1); rc=$?
+[ $rc = 0 ] && started m2 | grep -q -- "-- --permission-mode auto --model model-a$" \
+  && ok || bad "-m reaches agent start as --model and keeps auto mode (rc=$rc): $out $(started m2)"
+created m2 | grep -q -- "--env HERDR_LOCK_ROLE=worker --env HERDR_LOCK_MODEL=model-a" \
+  && ok || bad "-m stamps HERDR_LOCK_MODEL on the tab: $(created m2)"
+# refused() expected-text worker-args...: exit 2, the text on stderr, and no tab opened
+refused() {
+  local want=$1 before out rc; shift
+  before=$(ntabs)
+  out=$(worker "$main" "$@" 2>&1); rc=$?
+  [ $rc = 2 ] && grep -q -- "$want" <<<"$out" && [ "$(ntabs)" = "$before" ] \
+    && ok || bad "herdr-worker $* should be refused with '$want' and open no tab (rc=$rc): $out"
+}
+refused "-a" -k codex -m model-a m3 "task"
+refused "usage: herdr-worker \[-k kind\] \[-m model\]" -m model-a
+refused "--model" -m model-a -a "--model model-b" m4 "task"
+refused "--model" -m model-a -a "--permission-mode auto --model=model-b" m5 "task"
+
+# HERDR_LOCK_REQUIRE_MODEL=1: a Claude worker needs -m; other kinds are unaffected
+policy "HERDR_LOCK_REQUIRE_MODEL=1"
+refused "-m <model>" m6 "task"
+refused "-m <model>" -a "--model model-a" m7 "task"
+worker "$main" -m model-a m8 "task" >/dev/null 2>&1 && ok || bad "with -m required, a Claude worker with -m starts"
+worker "$main" -k codex m9 "task" >/dev/null 2>&1 && ok || bad "with -m required, other kinds start without -m"
+policy "# required models" "" "HERDR_LOCK_REQUIRE_MODEL=0"
+worker "$main" m10 "task" >/dev/null 2>&1 && ok || bad "HERDR_LOCK_REQUIRE_MODEL=0 leaves -m optional"
+nopolicy
+
+# HERDR_LOCK_WORKER_MODEL_DENY: globs, checked against -m and --model in -a
+policy 'HERDR_LOCK_WORKER_MODEL_DENY="reserved reserved-*"'
+refused "reserved-\*" -m reserved-5 m11 "task"
+refused "HERDR_LOCK_WORKER_MODEL_DENY" -m reserved m12 "task"
+refused "reserved" -a "--model reserved-5" m13 "task"
+refused "reserved" -a "--permission-mode auto --model=reserved" m14 "task"
+worker "$main" -m model-a m15 "task" >/dev/null 2>&1 && ok || bad "a model outside the deny list starts"
+worker "$main" -m reserved1 m16 "task" >/dev/null 2>&1 && ok || bad "deny globs match the whole model name"
+worker "$main" -a "--permission-mode auto --model=model-b" m17 "task" >/dev/null 2>&1 \
+  && created m17 | grep -q -- "--env HERDR_LOCK_MODEL=model-b" && started m17 | grep -q -- "-- --permission-mode auto --model=model-b$" \
+  && ok || bad "a model named inside -a is stamped as HERDR_LOCK_MODEL and passed unchanged: $(created m17) $(started m17)"
+nopolicy
+
+# HERDR_LOCK_SUBAGENT_MODEL is stamped as CLAUDE_CODE_SUBAGENT_MODEL, on every kind
+policy "HERDR_LOCK_SUBAGENT_MODEL='model-sub'"
+worker "$main" -m model-a m18 "task" >/dev/null 2>&1 \
+  && created m18 | grep -q -- "--env HERDR_LOCK_ROLE=worker --env HERDR_LOCK_MODEL=model-a --env CLAUDE_CODE_SUBAGENT_MODEL=model-sub" \
+  && ok || bad "the policy's sub-agent model is stamped on the tab: $(created m18)"
+worker "$main" -k codex m19 "task" >/dev/null 2>&1 && created m19 | grep -q -- "--env CLAUDE_CODE_SUBAGENT_MODEL=model-sub" \
+  && ! created m19 | grep -q HERDR_LOCK_MODEL && ok || bad "a worker without a named model gets only the Role and sub-agent model: $(created m19)"
+nopolicy
+
+# with a policy, a Worker (caller Role worker) opens no tabs; list and close still work
+policy "# empty policy"
+role=worker
+refused "only the Main tab opens tabs; recommend the dispatch in your report" -m model-a m20 "task"
+worker "$main" list 2>/dev/null | grep -q "^m1	" && ok || bad "a Worker can still list workers"
+worker "$main" close m1 >/dev/null 2>&1 && ok || bad "a Worker can still close a worker"
+nopolicy
+worker "$main" m21 "task" >/dev/null 2>&1 && ok || bad "without a policy, the caller's Role does not stop it opening a worker"
+role=""
+
+# the policy is parsed, never run: bad lines are reported by line and ignored, good lines still apply
+policy "  # comment" "" "HERDR_LOCK_REQUIRE_MODEL=1" "FOO=bar" "touch $work/ran-1" \
+  "HERDR_LOCK_WORKER_MODEL_DENY=model-a \$(touch $work/ran-2)" "HERDR_LOCK_SUBAGENT_MODEL=\"x\$(touch $work/ran-3)\"" \
+  "HERDR_LOCK_MAIN_MODEL='it''s'" "HERDR_LOCK_WORKER_DENY_SKILLS=a;b"
+out=$(worker "$main" -m model-a m22 "task" 2>&1 >/dev/null); rc=$?
+[ $rc = 0 ] && ok || bad "a policy with bad lines still applies its good lines (rc=$rc): $out"
+for want in "line 4 .*FOO=bar" "line 5 .*touch" "line 6 .*HERDR_LOCK_WORKER_MODEL_DENY" "line 7 .*HERDR_LOCK_SUBAGENT_MODEL" \
+  "line 8 .*HERDR_LOCK_MAIN_MODEL" "line 9 .*HERDR_LOCK_WORKER_DENY_SKILLS"; do
+  grep -q -- "$want" <<<"$out" && ok || bad "a bad policy line is reported on stderr naming the line ($want): $out"
+done
+[ "$(grep -c "policy" <<<"$out")" = 6 ] && ok || bad "only the bad policy lines are reported: $out"
+! ls "$work"/ran-* >/dev/null 2>&1 && ok || bad "the policy file must never be executed"
+! created m22 | grep -q CLAUDE_CODE_SUBAGENT_MODEL && ok || bad "an ignored line sets nothing: $(created m22)"
+refused "-m <model>" m23 "task"
+policy "HERDR_LOCK_REQUIRE_MODEL=yes"
+out=$(worker "$main" m24 "task" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "line 1 .*HERDR_LOCK_REQUIRE_MODEL must be 0 or 1" <<<"$out" && ok || bad "a REQUIRE_MODEL other than 0 or 1 is reported and ignored (rc=$rc): $out"
+nopolicy
+out=$(HERDR_LOCK_REQUIRE_MODEL=1 HERDR_LOCK_WORKER_MODEL_DENY="*" worker "$main" m25 "task" 2>&1); rc=$?
+[ $rc = 0 ] && ok || bad "policy keys in the caller's environment are ignored; only the file counts (rc=$rc): $out"
+mkdir -p "$work/xdg/herdr-lock"; echo "HERDR_LOCK_REQUIRE_MODEL=1" >"$work/xdg/herdr-lock/policy"
+out=$(cd "$main" && XDG_CONFIG_HOME="$work/xdg" HOME="$polhome" HERDR_PANE_ID=wT:p1 HERDR_WORKSPACE_ID=wT PATH="$stub:$PATH" "$repo/bin/herdr-worker" m26 task 2>&1); rc=$?
+[ $rc = 2 ] && grep -q -- "-m <model>" <<<"$out" && ok || bad "the policy is read from \$XDG_CONFIG_HOME/herdr-lock/policy (rc=$rc): $out"
 unset FAKE_HERDR_LOG FAKE_HERDR_STATE
 
 # --- outside Herdr: find the Herdr workspace for a folder ----------------------
@@ -242,7 +342,7 @@ find_ws() { PATH="$hybrid:$PATH" "$repo/scripts/herdr-workspace-for" "$1"; }
 [ -z "$(find_ws "$work")" ] && ok || bad "a folder above every workspace (or only under \$HOME's workspace) has no match"
 [ -z "$(FAKE_HERDR_DOWN=1 find_ws "$main")" ] && ok || bad "no match when Herdr isn't running"
 
-outside() { (cd "$1" && shift && env -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID PATH="$hybrid:$PATH" "$repo/bin/herdr-worker" "$@"); }
+outside() { (cd "$1" && shift && env -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u XDG_CONFIG_HOME -u HERDR_LOCK_ROLE HOME="$polhome" PATH="$hybrid:$PATH" "$repo/bin/herdr-worker" "$@"); }
 out=$(outside "$main" d1 "task" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "^herdr tab create --workspace wA --cwd $main --label d1 --no-focus" "$FAKE_HERDR_LOG" \
   && ok || bad "outside Herdr, herdr-worker opens the tab in the folder's Herdr workspace (rc=$rc): $out"
