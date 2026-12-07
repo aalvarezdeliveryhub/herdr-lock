@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "source": {
+    "plugin": "mattpocock-skills@mattpocock",
+    "pluginVersion": "1.3.2",
+    "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4",
+    "pinnedFrom": "~/.claude/plugins/marketplaces/mattpocock (auto-updated clone of mattpocock/skills)",
+    "refresh": "diff -rq .claude/skills/<name> <clone>/<skillPath dir>; copy and bump gitCommitSha by PR"
+  },
+  "skills": {
+    "ask-matt": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/ask-matt/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "diagnosing-bugs": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/diagnosing-bugs/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "grill-with-docs": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/grill-with-docs/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "triage": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/triage/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "improve-codebase-architecture": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "setup-matt-pocock-skills": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "tdd": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/tdd/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "to-spec": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/to-spec/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "to-tickets": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/to-tickets/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "wayfinder": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/wayfinder/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "implement": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/implement/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "implement-spec": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/implement-spec/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "prototype": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/prototype/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "research": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/research/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "domain-modeling": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/domain-modeling/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "codebase-design": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/codebase-design/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "code-review": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/code-review/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "pr": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/pr/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "retro": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/retro/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "wizard": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/engineering/wizard/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "grill-me": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/productivity/grill-me/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "grilling": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/productivity/grilling/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "handoff": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/productivity/handoff/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "teach": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/productivity/teach/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "to-questionnaire": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/productivity/to-questionnaire/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "wait-what": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/productivity/wait-what/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    },
+    "writing-for-agents": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "skillPath": "skills/productivity/writing-for-agents/SKILL.md",
+      "gitCommitSha": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    }
+  }
+}
