@@ -237,6 +237,13 @@ out=$(worker "$main" -m model-a m2 "task" 2>&1); rc=$?
   && ok || bad "-m reaches agent start as --model and keeps auto mode (rc=$rc): $out $(started m2)"
 created m2 | grep -q -- "--env HERDR_LOCK_ROLE=worker --env HERDR_LOCK_MODEL=model-a" \
   && ok || bad "-m stamps HERDR_LOCK_MODEL on the tab: $(created m2)"
+worker "$main" -m model-a -a "--permission-mode plan" m28 "task" >/dev/null 2>&1 \
+  && started m28 | grep -q -- "-- --permission-mode plan --model model-a$" \
+  && ok || bad "-a still replaces auto mode when -m is given: $(started m28)"
+worker "$main" -a "--model model-b" m29 "task" >/dev/null 2>&1 && created m29 | grep -q -- "--env HERDR_LOCK_MODEL=model-b" \
+  && ok || bad "a model named as --model x in -a is stamped as HERDR_LOCK_MODEL: $(created m29)"
+out=$(worker "$main" -a "--permission-mode auto --model" m30 "task" 2>&1 >/dev/null); rc=$?
+[ $rc = 0 ] && ! created m30 | grep -q HERDR_LOCK_MODEL && ok || bad "a --model with no value in -a names no model (rc=$rc): $out"
 # refused() expected-text worker-args...: exit 2, the text on stderr, and no tab opened
 refused() {
   local want=$1 before out rc; shift
@@ -245,15 +252,15 @@ refused() {
   [ $rc = 2 ] && grep -q -- "$want" <<<"$out" && [ "$(ntabs)" = "$before" ] \
     && ok || bad "herdr-worker $* should be refused with '$want' and open no tab (rc=$rc): $out"
 }
-refused "-a" -k codex -m model-a m3 "task"
+refused "for a codex worker, pass its model in -a" -k codex -m model-a m3 "task"
 refused "usage: herdr-worker \[-k kind\] \[-m model\]" -m model-a
-refused "--model" -m model-a -a "--model model-b" m4 "task"
-refused "--model" -m model-a -a "--permission-mode auto --model=model-b" m5 "task"
+refused "with -m or as --model in -a, not both" -m model-a -a "--model model-b" m4 "task"
+refused "with -m or as --model in -a, not both" -m model-a -a "--permission-mode auto --model=model-b" m5 "task"
 
 # HERDR_LOCK_REQUIRE_MODEL=1: a Claude worker needs -m; other kinds are unaffected
 policy "HERDR_LOCK_REQUIRE_MODEL=1"
-refused "-m <model>" m6 "task"
-refused "-m <model>" -a "--model model-a" m7 "task"
+refused "requires -m <model> for Claude workers" m6 "task"
+refused "requires -m <model> for Claude workers" -a "--model model-a" m7 "task"
 worker "$main" -m model-a m8 "task" >/dev/null 2>&1 && ok || bad "with -m required, a Claude worker with -m starts"
 worker "$main" -k codex m9 "task" >/dev/null 2>&1 && ok || bad "with -m required, other kinds start without -m"
 policy "# required models" "" "HERDR_LOCK_REQUIRE_MODEL=0"
@@ -262,14 +269,14 @@ nopolicy
 
 # HERDR_LOCK_WORKER_MODEL_DENY: globs, checked against -m and --model in -a
 policy 'HERDR_LOCK_WORKER_MODEL_DENY="reserved reserved-*"'
-refused "reserved-\*" -m reserved-5 m11 "task"
-refused "HERDR_LOCK_WORKER_MODEL_DENY" -m reserved m12 "task"
-refused "reserved" -a "--model reserved-5" m13 "task"
-refused "reserved" -a "--permission-mode auto --model=reserved" m14 "task"
+refused "denies the model reserved-5 to workers (it matches reserved-\* in HERDR_LOCK_WORKER_MODEL_DENY" -m reserved-5 m11 "task"
+refused "denies the model reserved to workers (it matches reserved in HERDR_LOCK_WORKER_MODEL_DENY" -m reserved m12 "task"
+refused "denies the model reserved-5 to workers" -a "--model reserved-5" m13 "task"
+refused "denies the model reserved to workers" -a "--permission-mode auto --model=reserved" m14 "task"
 worker "$main" -m model-a m15 "task" >/dev/null 2>&1 && ok || bad "a model outside the deny list starts"
 worker "$main" -m reserved1 m16 "task" >/dev/null 2>&1 && ok || bad "deny globs match the whole model name"
 policy "HERDR_LOCK_WORKER_MODEL_DENY=reserved[1m]"
-refused "reserved\[1m\]" -m "reserved[1m]" m27 "task"
+refused "denies the model reserved\[1m\] to workers" -m "reserved[1m]" m27 "task"
 worker "$main" -a "--permission-mode auto --model=model-b" m17 "task" >/dev/null 2>&1 \
   && created m17 | grep -q -- "--env HERDR_LOCK_MODEL=model-b" && started m17 | grep -q -- "-- --permission-mode auto --model=model-b$" \
   && ok || bad "a model named inside -a is stamped as HERDR_LOCK_MODEL and passed unchanged: $(created m17) $(started m17)"
@@ -307,7 +314,11 @@ done
 [ "$(grep -c "policy" <<<"$out")" = 6 ] && ok || bad "only the bad policy lines are reported: $out"
 ! ls "$work"/ran-* >/dev/null 2>&1 && ok || bad "the policy file must never be executed"
 ! created m22 | grep -q CLAUDE_CODE_SUBAGENT_MODEL && ok || bad "an ignored line sets nothing: $(created m22)"
-refused "-m <model>" m23 "task"
+refused "requires -m <model> for Claude workers" m23 "task"
+policy "HERDR_LOCK_MAIN_MODEL=model-main" "HERDR_LOCK_WORKER_DENY_SKILLS='skill-a skill-b'" "HERDR_LOCK_WORKER_DENY_SKILLS=" \
+  "HERDR_LOCK_REQUIRE_MODEL=" 'HERDR_LOCK_WORKER_MODEL_DENY="reserved"' "HERDR_LOCK_SUBAGENT_MODEL=model-sub"
+out=$(worker "$main" -m model-a m31 "task" 2>&1 >/dev/null); rc=$?
+[ $rc = 0 ] && [ -z "$out" ] && ok || bad "valid lines for each of the five keys are accepted without a report (rc=$rc): $out"
 policy "HERDR_LOCK_REQUIRE_MODEL=yes"
 out=$(worker "$main" m24 "task" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "line 1 .*HERDR_LOCK_REQUIRE_MODEL must be 0 or 1" <<<"$out" && ok || bad "a REQUIRE_MODEL other than 0 or 1 is reported and ignored (rc=$rc): $out"
@@ -315,8 +326,8 @@ nopolicy
 out=$(HERDR_LOCK_REQUIRE_MODEL=1 HERDR_LOCK_WORKER_MODEL_DENY="*" worker "$main" m25 "task" 2>&1); rc=$?
 [ $rc = 0 ] && ok || bad "policy keys in the caller's environment are ignored; only the file counts (rc=$rc): $out"
 mkdir -p "$work/xdg/herdr-lock"; echo "HERDR_LOCK_REQUIRE_MODEL=1" >"$work/xdg/herdr-lock/policy"
-out=$(cd "$main" && XDG_CONFIG_HOME="$work/xdg" HOME="$polhome" HERDR_PANE_ID=wT:p1 HERDR_WORKSPACE_ID=wT PATH="$stub:$PATH" "$repo/bin/herdr-worker" m26 task 2>&1); rc=$?
-[ $rc = 2 ] && grep -q -- "-m <model>" <<<"$out" && ok || bad "the policy is read from \$XDG_CONFIG_HOME/herdr-lock/policy (rc=$rc): $out"
+out=$(cd "$main" && env -u HERDR_LOCK_ROLE XDG_CONFIG_HOME="$work/xdg" HOME="$polhome" HERDR_PANE_ID=wT:p1 HERDR_WORKSPACE_ID=wT PATH="$stub:$PATH" "$repo/bin/herdr-worker" m26 task 2>&1); rc=$?
+[ $rc = 2 ] && grep -q -- "requires -m <model>" <<<"$out" && ok || bad "the policy is read from \$XDG_CONFIG_HOME/herdr-lock/policy (rc=$rc): $out"
 unset FAKE_HERDR_LOG FAKE_HERDR_STATE
 
 # --- outside Herdr: find the Herdr workspace for a folder ----------------------

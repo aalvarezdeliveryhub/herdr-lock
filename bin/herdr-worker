@@ -5,7 +5,8 @@
 #   mode; -m <model> starts a Claude worker with --model <model> (other kinds pass
 #   their model in -a). The worker writes its report to /tmp/herd/<name>.md.
 #   The tab is created with HERDR_LOCK_ROLE=worker in its environment, plus
-#   HERDR_LOCK_MODEL when a Claude worker's model is named (-m, or --model in -a).
+#   HERDR_LOCK_MODEL when a Claude worker's model is named (-m, or the last --model
+#   in -a).
 # herdr-worker list
 #   List the workers in the caller's workspace.
 # herdr-worker close <name>
